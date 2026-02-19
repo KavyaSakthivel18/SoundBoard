@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Pro Alphabet Synth - Fixed</title>
+    <style>
+      body {
+        background-color: #0f172a;
+        font-family: sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 40px;
+        color: white;
+      }
+      #visualizer {
+        width: 100%;
+        height: 150px;
+        background: #020617;
+        border-radius: 12px;
+        margin-bottom: 20px;
+        border: 1px solid #1e293b;
+      }
+      .key-button {
+        width: 55px;
+        height: 55px;
+        display: inline-block;
+        margin: 8px;
+        background: #1e293b;
+        color: white;
+        text-align: center;
+        line-height: 55px;
+        cursor: pointer;
+        border-radius: 8px;
+        user-select: none;
+        border: 2px solid #334155;
+        transition: 0.1s;
+      }
+      .active-style { background: yellow; color: black; transform: scale(0.9); }
+      .playback-style { background: #38bdf8; color: white; box-shadow: 0 0 15px #38bdf8; transform: scale(0.9); }
+      
+      .controls {
+        margin-top: 25px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+      }
+      .panel {
+        background: #1e293b;
+        padding: 15px;
+        border-radius: 8px;
+        margin-bottom: 15px;
+        border: 1px solid #334155;
+        display: flex;
+        gap: 20px;
+      }
+      button {
+        background-color: rgb(255, 0, 140);
+        border: none;
+        color: white;
+        padding: 10px 20px;
+        cursor: pointer;
+        border-radius: 4px;
+      }
+      #status { margin-top: 15px; color: #94a3b8; font-weight: bold; }
+      select:focus, input:focus {
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+
+    <canvas id="visualizer"></canvas>
+
+    <div class="panel">
+      <div>
+        <label>Instrument: </label>
+        <select id="wave-type" tabindex="-1">
+          <option value="sine">Flute (Sine)</option>
+          <option value="triangle" selected>Soft (Triangle)</option>
+          <option value="square">Arcade (Square)</option>
+          <option value="sawtooth">Buzz (Sawtooth)</option>
+        </select>
+      </div>
+      <div>
+        <label>Volume: </label>
+        <input type="range" id="volume-control" min="0" max="1" step="0.1" value="0.5" tabindex="-1">
+      </div>
+    </div>
+
+    <div id="buttons-area"></div>
+    
+    <div class="controls">
+      <button onclick="startRecording()">Record</button>
+      <button onclick="stopRecording()">Stop</button>
+      <button onclick="playRecording()">Play</button>
+      <button onclick="downloadSequence()">Download</button>
+      <button onclick="document.getElementById('upload-input').click()">Upload</button>
+      <button onclick="clearMemory()" style="background-color: #475569;">Clear</button>
+      <input type="file" id="upload-input" style="display:none" onchange="uploadSequence(event)">
+    </div>
+    
+    <span id="status"></span>
+
+    <script>
+      let isRecording = false;
+      let recordedSequence = [];
+      let startTime = 0;
+      let masterVolume = 0.5;
+
+      const myLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+      const area = document.getElementById("buttons-area");
+      const waveSelect = document.getElementById("wave-type");
+      const canvas = document.getElementById("visualizer");
+      const canvasCtx = canvas.getContext("2d");
+      
+     
+      waveSelect.onchange = function() {
+          this.blur(); 
+      };
+
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.connect(audioCtx.destination);
+
+      function drawVisualizer() {
+        requestAnimationFrame(drawVisualizer);
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteFrequencyData(dataArray);
+
+        canvasCtx.fillStyle = "#020617";
+        canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const barWidth = (canvas.width / bufferLength) * 2.5;
+        let x = 0;
+
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = dataArray[i] / 2;
+          canvasCtx.fillStyle = `rgb(255, 0, ${barHeight + 100})`;
+          canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+          x += barWidth + 1;
+        }
+      }
+      drawVisualizer();
+
+      document.getElementById("volume-control").oninput = function() {
+        masterVolume = parseFloat(this.value);
+        this.blur(); 
+      };
+
+      for (let i = 0; i < myLetters.length; i++) {
+        const btn = document.createElement("div");
+        btn.innerHTML = myLetters[i];
+        btn.className = "key-button";
+        btn.id = "letter-" + myLetters[i];
+        btn.onclick = () => { makeSound(i); lightUp(myLetters[i]); };
+        area.appendChild(btn);
+      }
+
+      function makeSound(position) {
+        if (isRecording) {
+          recordedSequence.push({ index: position, delay: Date.now() - startTime });
+        }
+        
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = waveSelect.value;
+        osc.frequency.value = 400 + position * 20;
+
+        osc.connect(gain);
+        gain.connect(analyser);
+
+        gain.gain.setValueAtTime(masterVolume, audioCtx.currentTime);
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+        osc.stop(audioCtx.currentTime + 0.5);
+      }
+
+      function lightUp(letter, isPlayback = false) {
+        const el = document.getElementById("letter-" + letter);
+        if(!el) return;
+        const cls = isPlayback ? "playback-style" : "active-style";
+        el.classList.add(cls);
+        setTimeout(() => el.classList.remove(cls), 200);
+      }
+
+      window.onkeydown = (e) => {
+        const key = e.key.toUpperCase();
+        const idx = myLetters.indexOf(key);
+        if (idx !== -1) { makeSound(idx); lightUp(key); }
+      };
+
+      function startRecording() { isRecording = true; recordedSequence = []; startTime = Date.now(); document.getElementById("status").innerText = "🔴 Recording..."; }
+      function stopRecording() { isRecording = false; document.getElementById("status").innerText = "⏹️ Stopped."; }
+      function playRecording() {
+        if (recordedSequence.length === 0) return;
+        document.getElementById("status").innerText = "▶️ Playing...";
+        recordedSequence.forEach(n => setTimeout(() => { makeSound(n.index); lightUp(myLetters[n.index], true); }, n.delay));
+      }
+      function downloadSequence() {
+        const blob = new Blob([JSON.stringify(recordedSequence)], { type: "application/json" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "song.json";
+        link.click();
+      }
+      function uploadSequence(e) {
+        const reader = new FileReader();
+        reader.onload = (ev) => { recordedSequence = JSON.parse(ev.target.result); document.getElementById("status").innerText = "📂 Loaded!"; };
+        reader.readAsText(e.target.files[0]);
+      }
+      function clearMemory() { recordedSequence = []; document.getElementById("status").innerText = "Cleared."; }
+    </script>
+  </body>
+</html>
