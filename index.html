@@ -64,6 +64,8 @@
         border-radius: 4px;
       }
       #status { margin-top: 15px; color: #94a3b8; font-weight: bold; }
+      
+      /* Prevents the blue outline that causes the glitch */
       select:focus, input:focus {
         outline: none;
       }
@@ -101,7 +103,7 @@
       <input type="file" id="upload-input" style="display:none" onchange="uploadSequence(event)">
     </div>
     
-    <span id="status"></span>
+    <span id="status">Idle</span>
 
     <script>
       let isRecording = false;
@@ -115,9 +117,9 @@
       const canvas = document.getElementById("visualizer");
       const canvasCtx = canvas.getContext("2d");
       
-     
+      // Fixing the auto-switch glitch:
       waveSelect.onchange = function() {
-          this.blur(); 
+          this.blur(); // Force the dropdown to lose focus immediately
       };
 
       const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -148,7 +150,7 @@
 
       document.getElementById("volume-control").oninput = function() {
         masterVolume = parseFloat(this.value);
-        this.blur(); 
+        this.blur(); // Force slider to lose focus too
       };
 
       for (let i = 0; i < myLetters.length; i++) {
